@@ -7,14 +7,14 @@ model:
   quantization: 4bit         # none = fp16 + LoRA, 4bit = QLoRA
 
 lora:
-  r: 16
-  alpha: 32
+  r: 64
+  alpha: 128
   dropout: 0.05
   target_modules: all-linear
 
 train:
   lr: 2.0e-4                 # write floats with a dot and signed exponent (2.0e-4), YAML reads 2e-4 as text
-  epochs: 1
+  epochs: 1                  # raise to 2 only if the loss is still falling at the end
   batch_size: 4
   grad_accum: 4              # effective batch = batch_size * grad_accum = 16
   max_length: 512            # tokens; long reviews are clipped to max_length - 128
@@ -28,7 +28,7 @@ train:
 run:
   mode: finetune             # finetune = QLoRA training | zero_shot = prompt only | few_shot = examples in the prompt, no training
   condition: C1              # finetune only. C1 real | C2 +noise | C3 +oversampled mixed | C4 +synthetic | C5 +mixed rewrites
-  scale: full                # full = train (20k) | mid = 5k of train_10k + 2.5k aug | low = train_2k + _1k files | tune = train_10k (C1 only)
+  scale: large                # full = train (20k) + 10k aug | large = train_10k + 5k aug | mid = 5k of train_10k + 2.5k aug | low = train_2k + _1k files | tune = train_10k (C1 only)
                              # few_shot: the real file the prompt examples are drawn from
   seed: 42
   k_shot: 2                  # few_shot only: examples per class per aspect in the prompt (2 -> 6 examples)
@@ -38,4 +38,4 @@ run:
 #   sweep: {mode: [zero_shot, few_shot]}       (both prompting baselines)
 #   sweep: {lr: [1.0e-4, 2.0e-4, 5.0e-4]}      (with scale: tune)
 #   sweep: {condition: [C1, C2, C3, C4, C5]}
-sweep: {}
+sweep: {mode: [zero_shot, few_shot, finetune], condition: [C1, C2]}

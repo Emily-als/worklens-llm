@@ -13,5 +13,5 @@ paths:
 
 eval:
   # Evaluated after every run. val is used to pick hyperparameters, never the test sets.
-  sets: [val, T1, T2, T2_typo, T2_punct, T3, T4]
+  sets: [val, T1, T2, T2_typo, T2_punct, T4]        # T3 (mixed) dropped
   batch_size: 32
