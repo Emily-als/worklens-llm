@@ -43,3 +43,6 @@ run:
 #   sweep: {condition: [C1, C2, C3, C4, C5]}
 #   sweep: {seed: [43, 44]}
 sweep: {condition: [C1, C2]}   # zero/few-shot already done at mid; C3 dropped
+
+eval:
+  score_adjust: true         # tune class offsets on val; reuses the finished run's weights (run id + _adj)

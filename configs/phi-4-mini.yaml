@@ -41,3 +41,6 @@ run:
 #   sweep: {lr: [1.0e-4, 2.0e-4], label_smoothing: [0.0, 0.1]}   (with scale: tune)
 #   sweep: {condition: [C1, C2, C3, C4, C5]}
 sweep: {mode: [zero_shot, few_shot, finetune], condition: [C1, C2]}
+
+eval:
+  score_adjust: true         # tune class offsets on val; reuses the finished run's weights (run id + _adj)

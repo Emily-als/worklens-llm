@@ -17,7 +17,7 @@ train:
   max_length: 256
   warmup_ratio: 0.06
   weight_decay: 0.01
-  label_smoothing: 0.0       # 0.1 = train toward 90% confidence instead of 100% (less overconfidence); > 0 adds _ls<value> to the run id
+  label_smoothing: 0.1       # 0.1 = train toward 90% confidence instead of 100% (less overconfidence); > 0 adds _ls<value> to the run id
 
 # Overrides applied to train for few_shot runs (fine-tuning the NLI entailment head on k examples per class, as (review, hypothesis) pairs)
 few_shot:
