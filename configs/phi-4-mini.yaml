@@ -20,7 +20,7 @@ train:
   max_length: 512            # tokens; long reviews are clipped to max_length - 128
   warmup_ratio: 0.03
   weight_decay: 0.0
-  label_smoothing: 0.0       # 0.1 = train toward 90% confidence instead of 100% (less overconfidence)
+  label_smoothing: 0.0       # 0.1 = train toward 90% confidence instead of 100% (less overconfidence); > 0 adds _ls<value> to the run id
   gradient_checkpointing: true
   save_steps: 500            # checkpoint to Drive every N steps (Colab disconnects)
   eval_steps: 200            # validation loss every N steps (for the loss curve)
