@@ -1,245 +1,249 @@
 # WorkLens — Aspect-Based Analysis of Employee Reviews
 
-**WorkLens** is a research project investigating how data augmentation and LLM-generated synthetic reviews affect the robustness of models that classify workplace experiences from employee-written Glassdoor reviews.
+## 1. Project Overview
 
-> **Project status (December 2026):** Exploratory data analysis, cleaning, dataset splitting, experimental dataset preparation, C2/C3 augmentations, and a small C4 generation pilot are complete. Model training, comparative evaluation, and full-scale synthetic generation are in progress. No model performance claims are made yet.
+WorkLens is a research project investigating how data augmentation and LLM-generated synthetic reviews affect the performance, robustness, and generalization of models that classify workplace experiences from employee-written Glassdoor reviews.
 
-## 1. Motivation
+The project focuses on three workplace aspects:
 
-Employee reviews often describe multiple workplace dimensions simultaneously. For example, an employee may value their compensation but report poor work–life balance or dissatisfaction with management. A single overall sentiment label can obscure these differences.
+- Work–Life Balance
+- Compensation and Benefits
+- Senior Management
 
-WorkLens examines whether review text can be used to predict **three workplace dimensions separately**, and whether controlled augmentation can help models handle noisy writing, contradictory or mixed experiences, and companies that were not represented during training.
+Each aspect is classified into one of three categories: Low, Medium, or High.
 
-## 2. Problem statement
+## 2. Research Question
 
-**Input:** The text of an employee review, assembled from its headline, pros, and cons where available.
+Can data augmentation and LLM-generated synthetic reviews improve classification performance, robustness, and generalization compared with training on real employee reviews alone?
 
-**Output:** Three independent three-class predictions:
+The research question remains unchanged following the midterm presentation.
 
-| Target | Dataset column | Classes |
-| --- | --- | --- |
-| Work–life balance | `work_life_balance` | `Low`, `Medium`, `High` |
-| Compensation and benefits | `compensation_benefits` | `Low`, `Medium`, `High` |
-| Senior management | `senior_management` | `Low`, `Medium`, `High` |
+## 3. Problem Definition
 
-**Illustrative input (written for documentation, not copied from the dataset):**
+**Input:** Employee review text, constructed from the headline, pros, and cons.
 
-```text
-Headline: Supportive colleagues, demanding hours
-Pros: The team is friendly and compensation is competitive.
-Cons: Late evenings are common and management communication is inconsistent.
-```
+**Output:** Three aspect-level predictions, one for each workplace dimension.
 
-The expected system output is a set of three aspect labels; the example above is **not** a model prediction or a ground-truth labeled record.
+| Aspect | Possible Labels |
+|---|---|
+| Work–Life Balance | Low, Medium, High |
+| Compensation and Benefits | Low, Medium, High |
+| Senior Management | Low, Medium, High |
 
-The central research question is whether training-data augmentation and label-conditioned synthetic review generation can improve classification performance and robustness compared with training on real reviews alone.
-
-## 3. Pipeline and visual abstract
-
-```text
-Glassdoor review dataset
-          |
-          v
-EDA -> cleaning -> text reconstruction -> label preparation
-          |
-          v
-Duplicate removal -> company-aware holdout -> train/validation/test splits
-          |
-          v
-Stratified experimental subsets + augmentation conditions C1–C5
-          |
-          v
-Aspect classification models (three 3-class targets)
-          |
-          v
-Evaluation on T1 clean / T2 noisy / T3 mixed / T4 unseen-company reviews
-          |
-          v
-Per-aspect and aggregate metrics, error analysis, and conclusions
-```
-
-**Planned improvement:** Add a polished visual abstract in `visuals/visual_abstract.png` and a pipeline diagram in `visuals/pipeline.png` for the final submission.
+This approach enables the model to distinguish between different workplace experiences within the same review rather than assigning a single overall sentiment label.
 
 ## 4. Dataset
 
-### Source and attributes
+Source: [Glassdoor Dataset — Hugging Face](https://huggingface.co/datasets/lallantop/glassdoor)
 
-- **Source:** [`lallantop/glassdoor`](https://huggingface.co/datasets/lallantop/glassdoor) on Hugging Face, loaded using `datasets.load_dataset`.
-- **Original size:** 838,566 records, 18 original columns, representing 428 companies.
-- **Usable rows after selecting valid aspect ratings:** 679,549.
-- **Cleaned, deduplicated data:** 650,920 records.
-- **Labels:** `Low`, `Medium`, `High` for each of the three targets.
-- **Text:** Constructed from available review fields with `Headline:`, `Pros:`, and `Cons:` sections.
-- **Mixed reviews:** Reviews with different labels across the three aspects; 146,786 such reviews in the deduplicated data (approximately 22.55%).
+| Dataset Stage | Number of Reviews |
+|---|---:|
+| Original dataset | 838,566 |
+| Valid aspect ratings | 679,549 |
+| After duplicate removal | 650,920 |
+| Original companies | 428 |
 
-**Dataset licensing:** Verify the current upstream dataset license and any source-platform restrictions before redistributing individual reviews. Full raw and processed datasets are **not** committed to this repository.
+The preprocessing pipeline includes missing-value handling, text reconstruction, label mapping, duplicate removal, and company-aware dataset splitting.
 
-### Data splits
+### Dataset Splits
 
-The preprocessing notebook holds out a set of entire companies for the unseen-company evaluation, then splits reviews from the remaining companies into train, validation, and test partitions using a fixed seed and stratification by the joint aspect-label combination.
+| Partition | Number of Reviews |
+|---|---:|
+| Training | 387,057 |
+| Validation | 82,941 |
+| Clean Test | 82,941 |
+| Unseen Companies | 97,981 |
 
-| Partition | Rows | Purpose |
-| --- | ---: | --- |
-| Train | 387,057 | Source for training samples and augmentations |
-| Validation | 82,941 | Source for validation sampling |
-| Test | 82,941 | Source for clean held-out testing |
-| Unseen companies | 97,981 | Test generalization to 64 held-out companies |
+The unseen-company partition contains reviews from 64 companies excluded from training.
 
-The large processed partitions are stored as Parquet files on the collaborators' shared Google Drive; notebook `02_data_preprocessing.ipynb` contains their construction and export logic.
+### Exploratory Data Analysis
 
-### Experimental JSONL datasets
+The exploratory analysis includes:
 
-Notebook `03_experiment_data_preparation.ipynb` creates and validates the following smaller, stratified JSONL datasets:
+- Missing values and duplicate reviews.
+- Aspect-level class distributions.
+- Review length distributions.
+- Joint label distributions.
+- Mixed-aspect reviews.
+- Correlations between workplace aspects.
 
-| File | Rows | Role |
-| --- | ---: | --- |
-| `train.jsonl` | 20,000 | Real training set, C1 |
-| `train_10k.jsonl` | 10,000 | Nested training subset |
-| `train_2k.jsonl` | 2,000 | Low-resource baseline |
-| `val.jsonl` | 2,000 | Validation |
-| `T1.jsonl` | 2,000 | Clean held-out test |
-| `T2.jsonl` | 2,000 | Combined text-noise test |
-| `T2_typo.jsonl` | 2,000 | Typographical-noise test |
-| `T2_punct.jsonl` | 2,000 | Punctuation-noise test |
-| `T3.jsonl` | 449 | Mixed-aspect review subset of T1 |
-| `T4.jsonl` | 2,000 | Held-out-company test |
-| `aug_noise.jsonl` | 10,000 | C2 training augmentation |
-| `aug_noise_1k.jsonl` | 1,000 | C2 low-resource augmentation |
-| `aug_oversample_mixed.jsonl` | 10,000 | C3 training augmentation |
-| `aug_oversample_mixed_1k.jsonl` | 1,000 | C3 low-resource augmentation |
+Following the midterm presentation, additional exploratory analysis indicated that approximately 61% of reviews contain different labels across at least two aspects.
 
-The low-resource augmentation files are alternatives for smaller experiments, **not additional disjoint samples** to append to the full-scale sets. Also, `T3` is part of `T1`, and the noisy `T2` variants are derived from `T1` rather than independent evaluation examples.
+The original mixed-review definition identifies reviews containing both High and Low aspect labels. Under this definition, approximately 22.55% of the cleaned dataset consists of mixed reviews.
 
-The JSONL schema is:
+The reported pairwise aspect correlations range from approximately 0.37 to 0.47.
 
-```text
-id, company, text, work_life_balance, compensation_benefits, senior_management
-```
+These findings demonstrate substantial variation across workplace dimensions and motivated a refinement of the experimental scope.
 
-Augmented records additionally contain `source_id`, identifying the originating training review. A summary of training sizes and mixed-review proportions is exported as `training_summary.csv`.
+## 5. Experimental Design
 
-### Data access
+Following the midterm presentation, the experimental design was refined to focus on three training conditions.
 
-For current project collaborators, the files are available in the shared Google Drive folder:
+### Active Training Conditions
 
-```text
-LLM Project/
-└── DATASETS/
-    ├── REAL/Glassdoor/v1/             # Cleaned Parquet partitions
-    ├── EXPERIMENTS/v1/                # Training, augmentation, and test JSONL files
-    └── SYNTHETIC/pilot/              # C4 proof-of-concept output
-```
+| Condition | Method | Description |
+|---|---|---|
+| C1 | Real Data Only | Training exclusively on real employee reviews |
+| C2 | Noise Augmentation | Applying spelling and punctuation perturbations while preserving labels |
+| C4 | Synthetic Data | Adding new label-conditioned reviews generated by an LLM |
 
-The notebooks currently use Google Colab and a mounted Drive path such as `/content/drive/MyDrive/LLM Project/`. The exact path can differ for collaborators using a shared-folder shortcut. External reproducibility instructions and appropriately licensed sample data are **to be added** before final submission.
+### Discontinued Conditions
 
-## 5. Data augmentation and synthetic generation
+| Condition | Method | Status |
+|---|---|---|
+| C3 | Mixed Review Oversampling | Discontinued after preliminary experiments |
+| C5 | LLM-Based Mixed Review Rewriting | Removed from the experimental plan |
 
-WorkLens separates **text transformations/oversampling** from **new text generated by an LLM**.
+The decision to discontinue C3 and C5 was motivated by the prevalence of mixed-aspect reviews in the original dataset and the need to prioritize the main research question within available computational and time resources.
 
-| Condition | Method | Current status |
-| --- | --- | --- |
-| **C1 — Real only** | Train on sampled real reviews | Prepared |
-| **C2 — Noise augmentation** | Transform existing training reviews using typographical and punctuation noise; preserve their source labels | 10,000 full-scale + 1,000 low-resource examples prepared |
-| **C3 — Mixed-review oversampling** | Resample training reviews whose three aspect labels are not identical | 10,000 full-scale + 1,000 low-resource examples prepared |
-| **C4 — Synthetic reviews** | Generate new label-conditioned review text using a local LLM | Five-review pilot generated; not yet validated for training |
-| **C5 — Mixed rewrites** | Planned generation/rewriting focused on mixed-aspect examples | Not yet implemented |
+This decision does not imply that mixed-review augmentation cannot improve performance. Rather, it reflects a refinement of the research scope.
 
-**Important interpretation:** C3 oversamples existing data; it does not create 10,000 independent new reviews. C2 creates modified versions of real reviews rather than entirely new LLM-authored content.
+Previous experiments and datasets are retained for documentation and reproducibility.
 
-### C4 pilot configuration
+## 6. Evaluation Design
 
-The pilot in [`notebooks/04_synthetic_data.ipynb`](notebooks/04_synthetic_data.ipynb) uses:
+| Test Set | Description | Objective |
+|---|---|---|
+| T1 | Clean Reviews | Evaluate classification performance |
+| T2 | Noisy Reviews | Evaluate robustness to textual noise |
+| T4 | Unseen Companies | Evaluate generalization to companies excluded from training |
 
-- **Model:** `Qwen/Qwen3-4B-Instruct-2507`
-- **Inference:** vLLM on a Tesla T4 GPU, using float16
-- **Selected settings:** `temperature=0.8`, `top_p=0.9`, `max_tokens=400`, `seed=42`, `max_model_len=2048`
-- **Controls:** Target labels for the three aspects, with real reviews supplied as style references
-- **Output:** Five generated review records, stored in `DATASETS/SYNTHETIC/pilot/c4_pilot_5_reviews.json`
+T2 also includes separate spelling and punctuation perturbation subsets.
 
-The pilot demonstrated successful local generation but revealed a potential **label–text contradiction**: one review describing difficult hours was assigned a high work–life balance target. This motivates explicit quality validation before scaling. The DataDreamer package was installed and checked, but the saved pilot generation itself used **vLLM directly**, not a DataDreamer generation pipeline.
+T3, the original mixed-review evaluation subset, has been discontinued as a separate evaluation condition following the midterm refinement. Existing T3 data and preliminary results are retained for historical documentation.
 
-## 6. Modeling and training
+### Evaluation Metrics
 
-**In progress.** The training/evaluation part of the project is being developed separately from the data-preparation work.
+The primary metric is Macro-F1, calculated independently for each workplace aspect and averaged across the three aspects.
 
-A first reproducible baseline can train **one three-class text classifier per aspect** using the review `text` only. The initial comparison should hold the model, preprocessing, tuning procedure, and evaluation sets constant while varying the training condition (C1 vs. C2/C3).
+Additional evaluation metrics and analyses include:
 
-For full model documentation, this section will be updated with the selected architecture, checkpoint/version, tokenizer, hyperparameters, epochs, learning rate, batch size, random seeds, compute environment, and exact training commands. No architecture or model result is claimed as finalized here.
+- Accuracy.
+- Weighted F1.
+- Per-class performance.
+- Confusion matrices.
+- Qualitative error analysis.
 
-## 7. Evaluation design
+Validation data is used for model selection and tuning. Test data is reserved for evaluation.
 
-| Evaluation set | Research question |
-| --- | --- |
-| **T1 — Clean** | How accurately does the classifier predict the three aspects on held-out real reviews? |
-| **T2 — Noisy** | How robust is it to spelling and punctuation perturbations? |
-| **T3 — Mixed** | Does it correctly distinguish positive and negative aspects within the same review? |
-| **T4 — Unseen companies** | Does it generalize to reviews from companies not seen during training? |
+## 7. Synthetic Data Generation
 
-**Planned primary metrics:** Macro-F1 for each aspect and the unweighted mean across aspects. Secondary reporting may include accuracy, per-class precision/recall, confusion matrices, and qualitative error examples.
+Condition C4 investigates whether LLM-generated employee reviews can improve classification performance and robustness.
 
-Validation data should be used for model selection; T1–T4 should remain untouched during tuning. Because C2/C3 add training entries beyond C1, comparisons must disclose the increased sample count and potential effects of repeated examples. The experiments should avoid leakage via `source_id` or overlapping reviews.
+### Generation Configuration
 
-### Results
+- Generator: Qwen3-4B-Instruct.
+- Inference framework: vLLM.
+- Three target aspect labels per review.
+- Real training reviews as writing-style references.
+- Target review length control.
+- Reproducible generation settings.
+- Persistent checkpointing.
 
-**Pending first trained-model runs.** This section will contain tables linked to actual metrics and prediction files. Placeholder values are intentionally omitted to avoid implying that the models have already been evaluated.
+Only training data is used as the source of target labels and style references.
 
-## 8. Repository structure
+### Extended Synthetic Data Pilot
 
-```text
-worklens-llm/
-├── README.md
-├── notebooks/
-│   ├── 01_data_exploration.ipynb
-│   ├── 02_data_preprocessing.ipynb
-│   ├── 03_experiment_data_preparation.ipynb
-│   └── 04_synthetic_data.ipynb
-└── slides/
+An extended pilot generated 100 synthetic employee reviews.
+
+| Quality Metric | Result |
+|---|---:|
+| Generated Reviews | 100 |
+| Structural Quality Pass | 87% |
+| Evaluated Reviews | 30 |
+| Evaluated Aspects | 90 |
+| Semantic Label Agreement | 98.9% |
+| Length Correlation | 0.966 |
+
+Structural validation includes format verification, label validity, duplicate detection, and explicit label leakage checks.
+
+Semantic evaluation was performed using ChatGPT-assisted annotation on a randomly selected sample of 30 structurally valid reviews. Agreement was observed for 89 of the 90 evaluated aspects.
+
+These results provide preliminary evidence of generation feasibility. They do not establish classifier performance improvements or constitute independent human validation.
+
+Further quality validation and larger-scale generation are required before the final C4 training experiments.
+
+## 8. Models and Training
+
+The model comparison includes generative language models and encoder-based text classifiers.
+
+### Model Architectures
+
+| Model | Architecture |
+|---|---|
+| Qwen3-1.7B | Generative LLM |
+| Phi-4-mini | Generative LLM |
+| DeBERTa-v3-base | Encoder-based classifier |
+| RoBERTa-base | Encoder-based classifier |
+
+The project compares different training strategies, including:
+
+- Zero-shot classification.
+- Few-shot classification.
+- Parameter-efficient fine-tuning using LoRA or QLoRA.
+- Full fine-tuning for encoder-based classifiers.
+
+Model configurations, hyperparameters, and evaluation settings are maintained in the `configs/` directory.
+
+Preliminary training experiments have been completed using Qwen and DeBERTa. The remaining model comparisons and C4 experiments are in progress.
+
+## 9. Repository Structure
+
+    worklens-llm/
     ├── README.md
-    └── ...                         # Proposal and later milestone presentations
-```
+    ├── configs/
+    ├── notebooks/
+    │   ├── 01_data_exploration.ipynb
+    │   ├── 02_data_preprocessing.ipynb
+    │   ├── 03_experiment_data_preparation.ipynb
+    │   └── 04_synthetic_data.ipynb
+    ├── model_training.ipynb
+    └── slides/
 
-The structure above shows the **verified notebook locations** and slides folder without assuming presentation filenames. Additional folders (such as `src/`, `configs/`, `results/`, `visuals/`, `tests/`) will be added when they contain actual project artifacts.
+## 10. Data Access and Reproducibility
 
-## 9. Getting started and reproducibility
+The notebooks use Google Colab and shared Google Drive storage for processed datasets, generated reviews, and model training outputs.
 
-1. Open the repository's notebooks in Google Colab.
-2. Run [`notebooks/01_data_exploration.ipynb`](notebooks/01_data_exploration.ipynb) to inspect the source dataset.
-3. Run [`notebooks/02_data_preprocessing.ipynb`](notebooks/02_data_preprocessing.ipynb) to clean and split data. Ensure the shared Drive folder exists and is mounted before export.
-4. Run [`notebooks/03_experiment_data_preparation.ipynb`](notebooks/03_experiment_data_preparation.ipynb) to generate evaluation and augmentation JSONL files from the Parquet splits.
-5. Run [`notebooks/04_synthetic_data.ipynb`](notebooks/04_synthetic_data.ipynb) **only in a GPU-enabled Colab runtime** for the experimental C4 pilot; this notebook has separate Python environments for DataDreamer and vLLM.
+The complete raw and processed datasets are not committed to this repository.
 
-### Environment notes
+The project records experimental configurations, random seeds, evaluation metrics, model predictions, and training logs to support reproducibility.
 
-- The preparation notebooks are Python-based and use libraries including `pandas`, `numpy`, Hugging Face `datasets`, `scikit-learn`, and Parquet support.
-- The synthetic pilot was tested in Colab using Python 3.11 and a Tesla T4 GPU.
-- In the pilot, one isolated environment used `datadreamer.dev==0.46.0`, `datasets==3.2.0`, `pyarrow==17.0.0`, and `numpy==1.26.4`; another environment used `vllm==0.34.0`.
-- These are **partial, notebook-specific environment notes**, not a complete lockfile for the whole repository.
+Dataset licensing and redistribution permissions must be verified before distributing individual employee reviews.
 
-**Before final submission:** Add tested `requirements.txt` / `environment.yml`, installation and model-training commands, data access suitable for external reviewers, sample inputs and outputs, a `.env.example` if environment variables are introduced, and a clean-run verification procedure. Never commit API keys, access tokens, or restricted data.
+## 11. Limitations
 
-## 10. Team contributions
+- Aspect labels are derived from numerical employee ratings and may not always be explicitly supported by the review text.
+- Synthetic reviews may contain ambiguous language, repetitive patterns, or inconsistencies with target labels.
+- Semantic pilot evaluation is based on a limited sample and LLM-assisted annotation.
+- Augmented training conditions contain more examples than the real-only baseline. Consequently, observed improvements cannot be attributed exclusively to the augmentation method.
+- Computational resources limit the number and scale of experimental runs.
+- Results from a single random seed are insufficient to establish consistent improvements.
 
-This is a two-person collaboration. The responsibilities currently include:
+## 12. Project Status and Next Steps
 
-| Workstream | Contribution status |
-| --- | --- |
-| Data exploration, cleaning, split preparation, augmentation datasets, synthetic pilot | Implemented in notebooks 01–04 |
-| Model choice, training, comparison experiments, and evaluation | In progress |
+### Completed Work
 
-**To complete:** Add both team members' preferred names and GitHub handles, and confirm the final division of work. Both members should be able to explain the full system.
+- Dataset collection and preprocessing.
+- Exploratory data analysis.
+- Training, validation, and test dataset preparation.
+- Noise augmentation.
+- Preliminary baseline and augmentation experiments.
+- Extended synthetic data generation pilot.
+- Structural and preliminary semantic quality evaluation.
+- Midterm presentation and experimental scope refinement.
 
-## 11. Limitations and next steps
+### Remaining Work
 
-- Aspect labels are derived from review rating fields; textual evidence can be ambiguous or contradictory.
-- Generated text may not match the requested label combination; validation is required before it is used for training.
-- Oversampling can create repeated training examples and does not add independent observations.
-- Reviews can vary across companies, writing styles, and time periods; unseen-company evaluation is therefore important.
-- The currently shared dataset paths assume collaborator access to Google Drive; external reproduction needs a documented alternative.
-- Dataset rights and redistribution permissions must be confirmed.
-- Full model and metric results will be added only after verified experimental runs.
+- Scale synthetic data generation for C4.
+- Validate and filter the generated dataset.
+- Complete the active C1, C2, and C4 training experiments.
+- Evaluate performance on T1, T2, and T4.
+- Compare model architectures and training strategies.
+- Conduct detailed error analysis.
+- Prepare final results, documentation, and presentation.
 
-**Next milestones:** Run baseline and C2/C3 comparisons; inspect errors on T1–T4; develop C4 quality filters and, if justified, scale generation; report validated results with exact training configurations; add the visual abstract, reproducibility files, and final presentation artifacts.
+## 13. Project Documentation
 
-## 12. Submission guidance
+The repository follows the course's [GitHub submission guidelines](https://www.apartsin.com/teaching/guides/github-submission.html).
 
-Repository organization and documentation follow the course's [GitHub submission guide](https://www.apartsin.com/teaching/guides/github-submission.html). This README is a **working draft**; its pending items are tracked explicitly rather than represented as completed deliverables.
+Earlier project proposals, midterm materials, and discontinued experiments are retained as historical documentation of the research process.
